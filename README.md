@@ -55,6 +55,14 @@ rafraîchit sa session en arrière-plan) ; désactive-le depuis l'icône
 Tampermonkey si ça devient gênant, et réactive-le seulement quand tu as
 besoin d'un nouveau token.
 
+> ⚠️ **Important : ne réutilise pas la session du navigateur qui a servi à la
+> capture.** Keycloak révoque toute la session si un ancien refresh_token est
+> réutilisé : si l'app web se rafraîchit plus tard avec son ancien token, celui
+> de Home Assistant meurt aussi. Fais la capture dans une **fenêtre privée**,
+> copie le token, puis **ferme la fenêtre sans te déconnecter** (la
+> déconnexion révoque aussi le token). Pour consulter Cabanga ensuite, utilise
+> un autre navigateur ou l'app mobile.
+
 **Méthode manuelle — DevTools**
 
 Si tu préfères ne pas installer d'extension :
@@ -200,10 +208,10 @@ Double-clic pour la liste complète de l'année en popup.
 
 ## Structure technique
 
-- `api.py` — client HTTP (Keycloak token refresh + endpoints Cabanga :
+- `api.py` — client HTTP (Keycloak token refresh + sauvegarde immédiate du
+  refresh_token dans le config entry à chaque rotation + endpoints Cabanga :
   diary, evaluations, absences, early departures, remarks, late arrivals, agenda)
-- `coordinator.py` — polling centralisé (toutes les 3h par défaut), persiste
-  le refresh_token à jour dans le config entry après chaque rotation, lève
+- `coordinator.py` — polling centralisé (toutes les 3h par défaut), lève
   `ConfigEntryAuthFailed` si le token expire pour déclencher le flux de
   ré-authentification natif HA
 - `config_flow.py` — formulaire de configuration + validation du token +

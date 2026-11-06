@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from typing import Any
+from typing import Any, Callable
 
 import aiohttp
 
@@ -28,10 +28,18 @@ class CabangaApiClient:
     protégé par un Cloudflare Turnstile impossible à automatiser.
     """
 
-    def __init__(self, session: aiohttp.ClientSession, refresh_token: str) -> None:
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        refresh_token: str,
+        on_token_rotated: Callable[[str], None] | None = None,
+    ) -> None:
         self._session = session
         self._refresh_token = refresh_token
         self._access_token: str | None = None
+        # Appelé immédiatement après chaque rotation du refresh_token, pour que
+        # l'appelant le persiste sans attendre la fin d'un cycle complet.
+        self._on_token_rotated = on_token_rotated
 
     @property
     def refresh_token(self) -> str:
@@ -61,9 +69,18 @@ class CabangaApiClient:
             payload = await resp.json()
 
         self._access_token = payload["access_token"]
-        # Le refresh_token change à chaque rotation : on met à jour la référence
-        # locale. C'est à l'appelant (coordinator) de le repersister dans HA.
-        self._refresh_token = payload.get("refresh_token", self._refresh_token)
+        # Le refresh_token change à chaque rotation : l'ancien est désormais
+        # consommé côté Keycloak. On met à jour la référence locale ET on
+        # prévient l'appelant tout de suite, avant toute autre requête qui
+        # pourrait échouer et empêcher la sauvegarde.
+        new_token = payload.get("refresh_token", self._refresh_token)
+        if new_token != self._refresh_token:
+            self._refresh_token = new_token
+            if self._on_token_rotated is not None:
+                try:
+                    self._on_token_rotated(new_token)
+                except Exception:  # noqa: BLE001 - ne jamais casser le refresh
+                    _LOGGER.exception("Échec de la sauvegarde du refresh_token")
 
     async def _authed_get(self, url: str, params: dict | None = None) -> Any:
         if self._access_token is None:

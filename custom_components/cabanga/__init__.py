@@ -20,7 +20,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Initialise l'intégration à partir d'une config entry."""
     session = async_get_clientsession(hass)
 
-    client = CabangaApiClient(session, entry.data[CONF_REFRESH_TOKEN])
+    def _persist_refresh_token(new_token: str) -> None:
+        """Sauvegarde immédiatement le refresh_token après chaque rotation.
+
+        Sans ça, si une requête échoue après la rotation, le nouveau token
+        n'existe qu'en mémoire et le prochain redémarrage de HA repart avec
+        un token déjà consommé (-> 400 et ré-authentification forcée).
+        """
+        if entry.data.get(CONF_REFRESH_TOKEN) == new_token:
+            return
+        new_data = dict(entry.data)
+        new_data[CONF_REFRESH_TOKEN] = new_token
+        hass.config_entries.async_update_entry(entry, data=new_data)
+        _LOGGER.debug("Refresh token Cabanga mis à jour et sauvegardé")
+
+    client = CabangaApiClient(
+        session,
+        entry.data[CONF_REFRESH_TOKEN],
+        on_token_rotated=_persist_refresh_token,
+    )
 
     coordinator = CabangaCoordinator(
         hass,

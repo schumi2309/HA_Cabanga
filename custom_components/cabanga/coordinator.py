@@ -11,7 +11,6 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import CabangaApiClient, CabangaApiError, CabangaAuthError
 from .const import (
-    CONF_REFRESH_TOKEN,
     DEFAULT_SCAN_INTERVAL,
     DIARY_DAYS_AFTER,
     DIARY_DAYS_BEFORE,
@@ -112,11 +111,7 @@ class CabangaCoordinator(DataUpdateCoordinator):
         except CabangaApiError as err:
             raise UpdateFailed(f"Erreur API Cabanga : {err}") from err
 
-        # Le refresh_token tourne à chaque appel -> on le repersiste dans le
-        # config_entry pour ne pas perdre l'accès au prochain redémarrage de HA.
-        if self.client.refresh_token != self.entry.data.get(CONF_REFRESH_TOKEN):
-            new_data = dict(self.entry.data)
-            new_data[CONF_REFRESH_TOKEN] = self.client.refresh_token
-            self.hass.config_entries.async_update_entry(self.entry, data=new_data)
-
+        # Note : la sauvegarde du refresh_token tourné se fait désormais
+        # directement dans le client (callback on_token_rotated, cf. __init__),
+        # au moment même de la rotation — y compris si le cycle échoue ensuite.
         return result
