@@ -1,8 +1,10 @@
 """Client API pour Cabanga (login.scolares.be / api.scolares.be)."""
 from __future__ import annotations
 
+import base64
+import json
 import logging
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Callable
 
 import aiohttp
@@ -18,6 +20,42 @@ class CabangaAuthError(Exception):
 
 class CabangaApiError(Exception):
     """Levée pour toute autre erreur API."""
+
+
+def _jwt_claims(token: str) -> dict:
+    """Décode (sans vérifier la signature) le payload d'un JWT, pour diagnostic.
+
+    Ne renvoie que des métadonnées non sensibles ; ne lève jamais.
+    """
+    try:
+        payload_b64 = token.split(".")[1]
+        payload_b64 += "=" * (-len(payload_b64) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload_b64))
+        return claims if isinstance(claims, dict) else {}
+    except Exception:  # noqa: BLE001 - diagnostic uniquement
+        return {}
+
+
+def _fmt_ts(ts: Any) -> str:
+    try:
+        return datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:  # noqa: BLE001
+        return "?"
+
+
+async def _keycloak_error(resp: aiohttp.ClientResponse) -> str:
+    """Extrait la raison du refus renvoyée par Keycloak (error / error_description)."""
+    try:
+        text = await resp.text()
+    except Exception:  # noqa: BLE001
+        return "?"
+    try:
+        body = json.loads(text)
+        error = body.get("error", "?")
+        desc = body.get("error_description")
+        return f"{error} — {desc}" if desc else str(error)
+    except Exception:  # noqa: BLE001
+        return text[:200] or "?"
 
 
 class CabangaApiClient:
@@ -59,8 +97,13 @@ class CabangaApiClient:
         }
         async with self._session.post(TOKEN_URL, data=data) as resp:
             if resp.status == 400 or resp.status == 401:
+                reason = await _keycloak_error(resp)
+                old = _jwt_claims(self._refresh_token)
                 raise CabangaAuthError(
-                    f"Refresh token rejeté (status {resp.status}) — "
+                    f"Refresh token rejeté (status {resp.status}, raison Keycloak : "
+                    f"{reason}) — token émis le {_fmt_ts(old.get('iat'))}, "
+                    f"valable jusqu'au {_fmt_ts(old.get('exp'))}, "
+                    f"session {str(old.get('sid') or old.get('session_state') or '?')[:8]} — "
                     "il faut probablement en capturer un nouveau manuellement."
                 )
             if resp.status != 200:
@@ -69,6 +112,17 @@ class CabangaApiClient:
             payload = await resp.json()
 
         self._access_token = payload["access_token"]
+        claims = _jwt_claims(payload.get("refresh_token", ""))
+        _LOGGER.info(
+            "Token Cabanga renouvelé : access_token %ss, refresh_token %ss "
+            "(expire le %s), type %s, session %s, session démarrée le %s",
+            payload.get("expires_in", "?"),
+            payload.get("refresh_expires_in", "?"),
+            _fmt_ts(claims.get("exp")),
+            claims.get("typ", "?"),
+            str(claims.get("sid") or claims.get("session_state") or "?")[:8],
+            _fmt_ts(claims.get("auth_time")) if claims.get("auth_time") else "?",
+        )
         # Le refresh_token change à chaque rotation : l'ancien est désormais
         # consommé côté Keycloak. On met à jour la référence locale ET on
         # prévient l'appelant tout de suite, avant toute autre requête qui
