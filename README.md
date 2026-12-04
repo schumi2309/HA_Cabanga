@@ -25,15 +25,20 @@ Pour chaque enfant configuré, huit capteurs sont créés :
 
 Le login Cabanga passe par Keycloak avec un captcha **Cloudflare Turnstile**.
 Impossible d'automatiser un login username/password. En revanche, une fois
-connecté une fois, Keycloak fournit un `refresh_token` valable **7 jours**,
-qui se renouvelle automatiquement à chaque utilisation par l'intégration —
-tant que Home Assistant tourne et interroge l'API au moins une fois par
-semaine, la connexion reste valide indéfiniment sans repasser par le
-captcha.
+connecté, Keycloak fournit un `refresh_token` qui se renouvelle
+automatiquement à chaque utilisation par l'intégration.
 
-Il faut donc récupérer ce refresh_token **une seule fois manuellement**, à
-la configuration initiale (et le refaire uniquement si l'intégration reste
-éteinte plus de 7 jours d'affilée).
+Il faut demander un token **offline** (scope `offline_access`) : un token de
+session classique vit en mémoire côté Cabanga et meurt à chaque redémarrage
+ou mise à jour de leur serveur (`Session not active`), même s'il n'a pas
+expiré. Un token offline est stocké en base, survit à ces redémarrages et
+reste valable **30 jours** après sa dernière utilisation — tant que Home
+Assistant interroge l'API au moins une fois par mois, la connexion reste
+valide indéfiniment sans repasser par le captcha.
+
+Les deux méthodes ci-dessous demandent un token offline. Vérifie que tu
+obtiens bien `"scope": "... offline_access"` (ou « Type : Offline ✅ » dans la
+popup du script).
 
 ### Récupérer le refresh_token
 
@@ -55,6 +60,10 @@ rafraîchit sa session en arrière-plan) ; désactive-le depuis l'icône
 Tampermonkey si ça devient gênant, et réactive-le seulement quand tu as
 besoin d'un nouveau token.
 
+> ℹ️ En fenêtre privée, Tampermonkey utilise un stockage séparé et peut
+> n'exécuter aucun script (« Aucun script n'est exécuté »). Dans ce cas, utilise
+> la méthode manuelle ci-dessous.
+
 > ⚠️ **Important : ne réutilise pas la session du navigateur qui a servi à la
 > capture.** Keycloak révoque toute la session si un ancien refresh_token est
 > réutilisé : si l'app web se rafraîchit plus tard avec son ancien token, celui
@@ -67,12 +76,16 @@ besoin d'un nouveau token.
 
 Si tu préfères ne pas installer d'extension :
 
-1. Ouvre `https://app.cabanga.be/app` dans Chrome/Firefox
-2. Ouvre les DevTools (F12) → onglet **Network** → coche "Preserve log"
-3. Filtre sur **All** (pas juste Fetch/XHR) et tape `token` dans la barre de recherche
-4. Connecte-toi normalement à Cabanga
-5. Une requête `token` apparaît (vers `login.scolares.be`) → clique dessus → onglet **Response**
-6. Copie la valeur du champ `refresh_token` (la chaîne complète commençant par `eyJ...`)
+1. Ouvre une **fenêtre privée**, puis les DevTools (F12 / Cmd+Option+I) → onglet **Network** → coche "Preserve log"
+2. Filtre sur **All** (pas juste Fetch/XHR) et tape `token` dans la barre de recherche
+3. Va sur `https://app.cabanga.be/app` : tu es redirigé vers la page de connexion `login.scolares.be/...`
+4. **Avant de te connecter**, dans la barre d'adresse, remplace `scope=openid` par
+   `scope=openid%20offline_access` et appuie sur Entrée
+5. Connecte-toi normalement
+6. Clique sur la **dernière** requête `token` (vers `login.scolares.be`) → onglet **Response** :
+   vérifie que `"scope"` contient `offline_access`
+7. Copie la valeur du champ `refresh_token` (la chaîne complète commençant par `eyJ...`),
+   **ferme aussitôt la fenêtre privée** (sans te déconnecter) et colle le token dans Home Assistant
 
 ### Récupérer les IDs élèves et l'ID école
 
@@ -115,8 +128,8 @@ Copie le dossier `custom_components/cabanga` dans le dossier
   donnée observée pour en confirmer la structure exacte
 - Le mapping id→nom des élèves doit être renseigné manuellement (pas
   d'auto-découverte via l'endpoint `profiles`, exploré plus tard)
-- Si le refresh_token expire complètement (HA éteint plus de 7 jours
-  d'affilée), un flux de ré-authentification natif HA se déclenche
+- Si le refresh_token expire complètement (HA éteint plus de 30 jours
+  d'affilée avec un token offline), un flux de ré-authentification natif HA se déclenche
   automatiquement (notification + bouton "Ré-authentifier" sur
   l'intégration) — il suffit de coller un nouveau refresh_token (voir
   [méthode Tampermonkey](#récupérer-le-refresh_token) ci-dessus pour
