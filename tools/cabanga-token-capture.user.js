@@ -7,6 +7,7 @@
 // @match        https://login.scolares.be/*
 // @grant        none
 // @run-at       document-start
+// @inject-into  page
 // ==/UserScript==
 
 (function () {
