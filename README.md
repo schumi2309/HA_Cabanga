@@ -36,9 +36,12 @@ reste valable **30 jours** après sa dernière utilisation — tant que Home
 Assistant interroge l'API au moins une fois par mois, la connexion reste
 valide indéfiniment sans repasser par le captcha.
 
-Les deux méthodes ci-dessous demandent un token offline. Vérifie que tu
-obtiens bien `"scope": "... offline_access"` (ou « Type : Offline ✅ » dans la
-popup du script).
+> ⚠️ **Depuis le 10/12/2026, Cabanga refuse les tokens offline** : demander
+> `offline_access` fait échouer la connexion (« Une erreur technique est
+> survenue »). Le script (v2.3+) ne le demande donc plus par défaut
+> (`DEMANDER_OFFLINE = false`), et la méthode manuelle se fait sans modifier
+> l'adresse. On obtient un token de session classique, qui meurt quand Cabanga
+> révoque les sessions : il faut alors refaire une capture.
 
 ### Récupérer le refresh_token
 
@@ -79,12 +82,9 @@ Si tu préfères ne pas installer d'extension :
 1. Ouvre une **fenêtre privée**, puis les DevTools (F12 / Cmd+Option+I) → onglet **Network** → coche "Preserve log"
 2. Filtre sur **All** (pas juste Fetch/XHR) et tape `token` dans la barre de recherche
 3. Va sur `https://app.cabanga.be/app` : tu es redirigé vers la page de connexion `login.scolares.be/...`
-4. **Avant de te connecter**, dans la barre d'adresse, remplace `scope=openid` par
-   `scope=openid%20offline_access` et appuie sur Entrée
-5. Connecte-toi normalement
-6. Clique sur la **dernière** requête `token` (vers `login.scolares.be`) → onglet **Response** :
-   vérifie que `"scope"` contient `offline_access`
-7. Copie la valeur du champ `refresh_token` (la chaîne complète commençant par `eyJ...`),
+4. Connecte-toi normalement (sans modifier l'adresse)
+5. Clique sur la **dernière** requête `token` (vers `login.scolares.be`) → onglet **Response**
+6. Copie la valeur du champ `refresh_token` (la chaîne complète commençant par `eyJ...`),
    **ferme aussitôt la fenêtre privée** (sans te déconnecter) et colle le token dans Home Assistant
 
 ### Récupérer les IDs élèves et l'ID école

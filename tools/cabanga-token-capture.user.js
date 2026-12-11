@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cabanga - Capture refresh_token
 // @namespace    http://tampermonkey.net/
-// @version      2.1
+// @version      2.3
 // @description  Affiche automatiquement le refresh_token Cabanga après connexion, pour l'intégration Home Assistant (demande un token « offline » qui survit aux redémarrages du serveur Cabanga)
 // @match        https://app.cabanga.be/*
 // @match        https://login.scolares.be/*
@@ -15,11 +15,36 @@
 
   console.log('[Cabanga capture] script chargé sur', window.location.href);
 
+  // Demander un token « offline » (scope offline_access) ?
+  // Depuis le 10/12/2026, Cabanga refuse ce scope : la connexion se termine
+  // sur « Une erreur technique est survenue ». Laisser à false tant que
+  // Cabanga ne l'autorise pas de nouveau.
+  const DEMANDER_OFFLINE = false;
+
+  // Petit bandeau visible pour confirmer que le script tourne (utile sur
+  // iPhone, où la console n'est pas accessible).
+  function showBanner(text) {
+    const add = () => {
+      const el = document.createElement('div');
+      el.textContent = text;
+      el.style.cssText =
+        'position:fixed;top:0;left:0;right:0;z-index:2147483647;' +
+        'background:#1b5e20;color:#fff;font:14px -apple-system,sans-serif;' +
+        'padding:6px 10px;text-align:center;';
+      document.documentElement.appendChild(el);
+      setTimeout(() => el.remove(), 6000);
+    };
+    if (document.documentElement) add();
+    else document.addEventListener('DOMContentLoaded', add);
+  }
+  showBanner('🔑 Capture token Cabanga active');
+
   // Demande un token « offline » (scope offline_access) au lieu d'un token de
   // session classique. Une session classique vit en mémoire côté Keycloak et
   // disparaît quand Cabanga redémarre ou met à jour son serveur
   // (« Session not active »). Un token offline est stocké en base et survit.
   if (
+    DEMANDER_OFFLINE &&
     window.location.hostname === 'login.scolares.be' &&
     window.location.pathname.includes('/protocol/openid-connect/auth')
   ) {
@@ -51,7 +76,7 @@
       const statut =
         typ === 'Offline'
           ? 'Type : Offline ✅ (survit aux redémarrages de Cabanga)'
-          : 'Type : ' + typ + ' ⚠️ (token de session classique, pas offline)';
+          : 'Type : ' + typ + ' (token de session classique)';
       const message =
         'Refresh token Cabanga capturé — copie-le (Cmd+A puis Cmd+C) :\n\n' +
         statut + '\n' +
